@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata, Permissions};
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt, symlink};
@@ -27,6 +28,11 @@ pub fn set_attributes(path: &Path, read_only: bool, _hidden: bool) {
 /// As long as the result lives nobody can open the file, not even an administrator, or this program itself once more. None if that cannot be had.
 /// Whoever opens a file that somebody has a lease on waits until that is given back, or is told so at once if it does not want to wait. The
 /// system takes the lease back when somebody has waited for 45 seconds.
+#[cfg(target_os = "macos")]
+pub fn keep_away_from(_: &Path) -> Option<File> {
+    None
+}
+#[cfg(target_os = "linux")]
 pub fn keep_away_from(path: &Path) -> Option<File> {
     let file = File::open(path).unwrap();
     unsafe {
@@ -91,6 +97,9 @@ pub fn add_peculiar_files(folder: &Path, again: bool) -> bool {
 /// Every file is.
 pub fn make_sparse(_file: &File) {}
 /// Keeps the calling thread on one processor.
+#[cfg(target_os = "macos")]
+pub fn stay_on(_: usize) {}
+#[cfg(target_os = "linux")]
 pub fn stay_on(processor: usize) {
     let mut set = [0u64; 16];
     set[processor / 64] = 1 << (processor % 64);

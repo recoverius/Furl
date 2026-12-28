@@ -2,7 +2,7 @@
 //! with each other, added up; what is older counts less and less. After every block of samples the equations are solved once more.
 //!
 //! All of it is IEEE arithmetic in a fixed order, so whoever unpacks arrives at the same weights.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 /// Samples between two solutions.
 pub const BLOCK: usize = 256;

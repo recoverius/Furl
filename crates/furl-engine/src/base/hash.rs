@@ -2,7 +2,7 @@
 //!
 //! Content is hashed in leaves of 1 MB whose results are hashed again, so big files can be hashed by many
 //! threads.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::load;
 

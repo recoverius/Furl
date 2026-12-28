@@ -1,7 +1,7 @@
 //! The data of a scan: from Huffman codes to coefficients and back to the very same bits.
 //!
 //! Only what can be written in no other way is accepted, so that nobody has to remember how it was written.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::ops::Range;
 
 use super::head::Codes;

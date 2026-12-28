@@ -1,6 +1,6 @@
 //! Unpacks DEFLATE, the method of ZIP and GZIP, and its variant with longer matches and twice the window, which Windows
 //! uses for large files in ZIP archives.
-use core::arch::x86_64::__m128i;
+use crate::simd::__m128i;
 
 use crate::base::heap::Roomy;
 use crate::base::pool::cancel_point;

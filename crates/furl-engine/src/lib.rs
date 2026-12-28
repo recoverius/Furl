@@ -23,3 +23,9 @@ pub use archive::versions::snapshot;
 pub use archive::{open, open_version};
 pub use card::{Program as ProgramWithCard, allow as allow_card};
 pub use image::image;
+
+#[cfg(target_arch = "x86_64")]
+use core::arch::x86_64 as simd;
+#[cfg(target_arch = "aarch64")]
+#[path = "neon.rs"]
+mod simd;

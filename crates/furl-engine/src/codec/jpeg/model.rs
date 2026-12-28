@@ -4,7 +4,7 @@
 //! change in one direction only), then the mean. The later ones can be guessed: dots on both sides of a border between two blocks are
 //! alike, and with everything else that is known on both sides, each coefficient of an edge is the only thing missing in a sum over the
 //! border.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::bits::{Block, MOST_DC};
 use super::head::Steps;

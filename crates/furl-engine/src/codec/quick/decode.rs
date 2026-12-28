@@ -1,4 +1,4 @@
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::lists::{BREAK, INSIDE, decode_list};
 use super::*;

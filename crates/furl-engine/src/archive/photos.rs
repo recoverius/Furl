@@ -1,6 +1,6 @@
 //! Photographs in the files of a group: JPEG pictures, whether they are files of their own or lie in others. They are left out of everything
 //! that other data goes through, and coded by models that know what they are made of (`codec/jpeg`).
-use core::arch::x86_64::*;
+use crate::simd::*;
 use std::sync::Arc;
 
 use super::group::{FilePart, Job, RawBytes, Repeats};

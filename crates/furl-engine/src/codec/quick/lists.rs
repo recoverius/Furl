@@ -6,7 +6,7 @@
 //!
 //! A list is coded as four streams of equal length that are decoded side by side. Each one is written from its last
 //! byte to its first and read backwards, so that a plain load brings the next bits to the top of a register.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use crate::base::{Buffer, load, store};
 

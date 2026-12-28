@@ -3,7 +3,7 @@
 //! A model is sixteen 16-bit cumulative probabilities, one AVX2 register. Decoding compares all of them at once,
 //! updating moves all of them at once, and several models are mixed by adding weighted registers, so a prediction
 //! from many contexts costs a handful of instructions per 4-bit symbol.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use crate::base::{Plain, SLACK, likely, load, store, unlikely};
 

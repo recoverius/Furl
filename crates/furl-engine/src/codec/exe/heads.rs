@@ -3,7 +3,7 @@
 //! Reading code one instruction at a time puts a load, several table look-ups and a few unpredictable branches between
 //! one instruction and the next. `TokenMap` works out instead, for 32 byte positions at once, what the token would be
 //! if one started there. Walking the code then takes a single load per step.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::mem::MaybeUninit;
 
 use super::scan::*;

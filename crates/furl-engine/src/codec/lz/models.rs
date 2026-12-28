@@ -3,7 +3,7 @@
 //! All contexts are small on purpose. A block leaves some hundred thousand literals and sequences that a match finder
 //! could not deal with; large contexts would spend them on learning. Small ones also keep every model in the L1 or L2
 //! cache, need no hashing, and make starting a block cheap.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use crate::base::{load, log2_floor};
 use crate::codec::cdf::{Cdf16, Models, PROB_ONE, WEIGHT_SUM};

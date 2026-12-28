@@ -17,7 +17,7 @@ mod two_stage;
 mod word_sort;
 mod worker;
 
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::sync::atomic::AtomicU32;
 use core::sync::atomic::Ordering::{Acquire, Release};
 

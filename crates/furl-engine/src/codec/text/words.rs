@@ -10,7 +10,7 @@
 //!  * One space between two words is implied, i.e. not written, whenever at least one of the two is a token. Separator
 //!    tokens stand for exactly their bytes.
 //!  * `escape` makes the next byte literal.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::lzp::histogram;
 use crate::base::heap::{self, Roomy};

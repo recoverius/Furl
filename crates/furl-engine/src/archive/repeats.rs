@@ -3,7 +3,7 @@
 //! at the data, which saves space and time.
 //!
 //! Sampling is separate because it is cheapest while the data is still in the cache from being read.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::slice::from_raw_parts;
 use std::sync::OnceLock;
 

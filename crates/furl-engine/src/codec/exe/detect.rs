@@ -1,5 +1,5 @@
 //! Finding code: by the headers of programs, and by its looks where there are none.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::mem::MaybeUninit;
 
 use super::evidence::{BYTE_EVIDENCE, EVIDENCE};

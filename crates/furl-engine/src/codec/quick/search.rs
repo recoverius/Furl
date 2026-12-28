@@ -2,7 +2,7 @@
 //!
 //! It looks at every position once, in batches, with a single table that fits the L2 cache. What it finds goes to a
 //! sink.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::{LAST, MAX_BLOCK, NEW, SECOND};
 use crate::base::{load, log2_floor, store, unlikely};

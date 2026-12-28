@@ -1,4 +1,9 @@
-//! Files and folders of Linux: positional reads and writes from many threads, links, modes, times.
+//! Files and folders on Linux and macOS: positional reads and writes from many threads, links, modes, times.
+#[cfg(target_os = "macos")]
+mod darwin;
+#[cfg(target_os = "macos")]
+use darwin::*;
+#[cfg_attr(target_os = "macos", path = "buffered.rs")]
 mod mapping;
 mod names;
 
@@ -10,8 +15,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use libc::*;
@@ -115,6 +122,7 @@ impl File {
         Self::open_there(path, O_RDONLY)
     }
     /// A link itself: what is in this file is where it leads.
+    #[cfg(target_os = "linux")]
     pub fn open_link(path: &Path) -> Result<Self> {
         let target = fs::read_link(path).map_err(|e| error_of(e.raw_os_error().unwrap_or(EIO) as u32, path))?;
         // glibc has a function for this only since 2.27
@@ -135,14 +143,14 @@ impl File {
     /// it is to be `alone`. Only Furl itself keeps to that.
     pub fn open_to_change(path: &Path, alone: bool) -> Result<Self> {
         let file = Self::open_there(path, O_RDWR)?;
-        if !file.lock(F_WRLCK, WRITER) || (alone && !file.lock(F_WRLCK, READERS)) {
+        if !file.lock(F_WRLCK as _, WRITER) || (alone && !file.lock(F_WRLCK as _, READERS)) {
             return Err(error_of(EAGAIN as u32, path));
         }
         Ok(Self { ours: true, ..file })
     }
     /// For an archive: as long as this file is open nobody else moves things around in it. False if somebody does so at the moment.
     pub fn held(&self) -> bool {
-        self.ours || self.lock(F_RDLCK, READERS)
+        self.ours || self.lock(F_RDLCK as _, READERS)
     }
     /// Locks a byte of the file for as long as it is open. True where there are no locks.
     fn lock(&self, how: c_int, byte: i64) -> bool {
@@ -253,7 +261,7 @@ impl File {
     /// Deletes the file, unless there is another one under its name by now.
     pub fn discard(&self) {
         if let (Ok(mine), Ok(there)) = (self.facts(), fs::symlink_metadata(&self.path))
-            && (mine.st_dev, mine.st_ino) == (there.dev(), there.ino())
+            && (mine.st_dev as u64, mine.st_ino) == (there.dev(), there.ino())
         {
             delete(&name_for(&self.path));
         }
@@ -289,6 +297,7 @@ pub fn set_folder_times(path: &Path, modified: u64) -> Result {
 }
 
 /// What new files must not allow, as this program was started with it.
+#[cfg(target_os = "linux")]
 fn umask_here() -> u32 {
     static MASK: OnceLock<u32> = OnceLock::new();
     *MASK.get_or_init(|| {
@@ -310,7 +319,7 @@ pub fn set_attributes(path: &Path, attributes: u32) {
     let wanted = mode_of(attributes).map_or(usual, |mode| mode & 0o777) & !umask_here();
     let new = if folder { 0o777 } else { 0o666 } & !umask_here();
     if wanted != new {
-        unsafe { chmod(name_for(path).as_ptr(), wanted) };
+        unsafe { chmod(name_for(path).as_ptr(), wanted as mode_t) };
     }
 }
 /// False if there is something already.
@@ -382,22 +391,27 @@ pub fn rename(from: &Name, to: &Name, replace: bool) -> core::result::Result<(),
         }
         return done(unsafe { libc::rename(from, to) });
     }
-    // glibc has a function for this only since 2.28
-    let r = unsafe { syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) };
-    if r == 0 || !matches!(last_code() as c_int, EINVAL | ENOSYS | ENOTSUP) {
-        return done(r as c_int);
+    #[cfg(target_os = "macos")]
+    return done(unsafe { renamex_np(from, to, RENAME_EXCL) });
+    #[cfg(target_os = "linux")]
+    {
+        // glibc has a function for this only since 2.28
+        let r = unsafe { syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) };
+        if r == 0 || !matches!(last_code() as c_int, EINVAL | ENOSYS | ENOTSUP) {
+            return done(r as c_int);
+        }
+        // a second name does the same where disks do not know that ...
+        if unsafe { link(from, to) } == 0 {
+            unsafe { unlink(from) };
+            return Ok(());
+        }
+        if last_code() == EEXIST as u32 {
+            return Err(EEXIST as u32);
+        }
+        // ... and some, like those of cameras, know neither
+        let mut s = unsafe { core::mem::zeroed() };
+        if unsafe { lstat64(to, &mut s) } == 0 { Err(EEXIST as u32) } else { done(unsafe { libc::rename(from, to) }) }
     }
-    // a second name does the same where disks do not know that ...
-    if unsafe { link(from, to) } == 0 {
-        unsafe { unlink(from) };
-        return Ok(());
-    }
-    if last_code() == EEXIST as u32 {
-        return Err(EEXIST as u32);
-    }
-    // ... and some, like those of cameras, know neither
-    let mut s = unsafe { core::mem::zeroed() };
-    if unsafe { lstat64(to, &mut s) } == 0 { Err(EEXIST as u32) } else { done(unsafe { libc::rename(from, to) }) }
 }
 pub fn delete(name: &Name) {
     unsafe { unlink(name.as_ptr()) };

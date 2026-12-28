@@ -6,7 +6,7 @@
 //! adaptive tables, chosen by how trustworthy the guesses are and by what kind of instruction the operand belongs to.
 //!
 //! Written once over the port (see `coder`): the encoder reads the values from the text, the decoder writes them to it.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::bits::*;
 use super::coder::*;

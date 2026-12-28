@@ -1,6 +1,6 @@
 //! The two scans that place all suffixes, given the sorted B* suffixes. One thread does this for a block. Part of
 //! two_stage.rs.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::sync::atomic::Ordering::Relaxed;
 
 use super::block::*;

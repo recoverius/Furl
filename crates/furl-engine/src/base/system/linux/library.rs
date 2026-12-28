@@ -3,7 +3,9 @@ use core::ffi::{CStr, c_void};
 use core::ptr::null;
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 use libc::{CODESET, LC_CTYPE, RTLD_LOCAL, RTLD_NOW, dlopen, dlsym, free, malloc, nl_langinfo, setlocale};
 
@@ -45,11 +47,23 @@ pub fn libarchive() -> Option<Library> {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    return Library::of_system("/usr/lib/libarchive.2.dylib");
+    #[cfg(target_os = "linux")]
     Library::of_system("libarchive.so.13")
 }
+#[cfg(target_os = "macos")]
+pub const NO_LIBARCHIVE: &str = "This format requires the system libarchive library.";
+#[cfg(target_os = "linux")]
 pub const NO_LIBARCHIVE: &str = "Archives of this kind need the library libarchive.so.13, which is not installed.";
 /// The library of 7-Zip, where distributions put it. Up to version 22 its objects have two functions more than those for Windows (destructors), and
 /// it does not say so: these versions are left alone.
+#[cfg(target_os = "macos")]
+pub fn library_of_7zip() -> Option<Library> {
+    None
+}
+
+#[cfg(target_os = "linux")]
 pub fn library_of_7zip() -> Option<Library> {
     let places = ["/usr/lib/7zip", "/usr/libexec/7zip", "/usr/lib64/7zip", "/usr/local/lib/7zip"].map(PathBuf::from);
     let own = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf()));

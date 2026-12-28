@@ -442,6 +442,22 @@ fn what_is_left_out() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn colliding_apfs_names_keep_both_contents() {
+    let s = Scratch::new("cli-apfs");
+    let run = |args: &[&str]| furl(s.path(), args);
+    let (one, two) = ("Maße.txt", "Maẞe.txt");
+    // On default APFS, writing the second spelling would overwrite the
+    // first before Furl even runs. Import both names from a ZIP instead.
+    save(s.join("case.zip"), zip(&[member(one, "one"), member(two, "two")]));
+    assert_eq!(run(&["x", "case.zip", "-o", "result"]).0, 0);
+    let mut contents: Vec<_> = files_in(&s.join("result")).into_values().collect();
+    contents.sort();
+    assert_eq!(contents, [b"one".to_vec(), b"two".to_vec()]);
+}
+
+#[cfg(not(target_os = "macos"))]
 /// Windows lets these names stand side by side even though Unicode lowercases both to the same thing.
 #[test]
 fn distinct_names_stay_distinct() {

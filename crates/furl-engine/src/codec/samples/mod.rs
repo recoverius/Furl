@@ -10,7 +10,7 @@ mod guess;
 mod learn;
 mod wide;
 
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 pub use guess::{Guess, guess};
 

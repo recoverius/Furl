@@ -31,9 +31,12 @@ pub fn with_disk<R>(f: impl FnOnce() -> R) -> Result<R, DiskFailed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_os = "macos"))]
     use crate::base::system::let_disk_fail;
 
+    #[cfg(not(target_os = "macos"))]
     struct Noted<'a>(&'a mut bool);
+    #[cfg(not(target_os = "macos"))]
     impl Drop for Noted<'_> {
         fn drop(&mut self) {
             *self.0 = true;
@@ -41,6 +44,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn a_failing_disk_is_told() {
         assert_eq!(with_disk(|| 7).ok(), Some(7));
         let text = String::from("kept");

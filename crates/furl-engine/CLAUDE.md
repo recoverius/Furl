@@ -53,6 +53,11 @@ well. Nothing unwinds across the interface. Whatever can fail behind it returns 
 - Whatever changes the address space (mapping and unmapping files, big allocations, vectors that grow by megabytes) stops all other threads that need a fresh page. Do it
   once and early, never per block. The trace shows it as stages that are "running" much less than 90 % of their time.
 
+**Apple Silicon fork**
+
+- The ARM64 build uses `src/neon.rs` through the same `crate::simd` imports as x86-64. Keep packing, byte shuffles and rounding identical to x86. Run the frozen codec tests and the two-way archive comparison in [the Mac guide](../../apple-silicon/README.md).
+- `base/system/macos.rs` provides Darwin memory, scheduling, and thread waits. macOS shares the POSIX backend in `archive/io/linux`, with `darwin.rs` for platform differences. Mapping is disabled unless a Darwin-specific recovery path for disk errors is implemented.
+
 **Systems**
 - What Windows and Linux do differently stands in `base/system` (memory, threads, processors, failing disks, ciphers, libraries, old character sets) and `archive/io`
   (files, mappings, names), each with a folder `windows` and a folder `linux` that have the same functions. For the tool that is `console`, for the tests

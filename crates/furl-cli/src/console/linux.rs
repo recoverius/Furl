@@ -1,4 +1,4 @@
-//! The terminal of Linux.
+//! Terminal support shared by Linux and macOS.
 use core::mem::zeroed;
 use core::ptr::null_mut;
 use std::io::stdin;
@@ -18,9 +18,14 @@ pub const IN_HELP: [(&str, &str); 5] = [
         ".furl (small and quick), .furl.exe (unpacks itself, for people without
 Furl), .zip, .7z, .tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst. RAR, ISO, CAB, LZH and many others can be opened, but
 not made.",
-        ".furl (small and quick), .zip, .7z, .tar, .tar.gz, .tar.bz2,
+        if cfg!(target_os = "macos") {
+            ".furl (native Apple Silicon build), .zip, and other formats
+supported by the macOS archive library. External 7-Zip plugins and Windows self-extractors are unavailable."
+        } else {
+            ".furl (small and quick), .zip, .7z, .tar, .tar.gz, .tar.bz2,
 .tar.xz, .tar.zst. RAR, ISO, CAB, LZH and many others can be opened, but not made. All but .furl and most of .zip needs
-the library libarchive.so.13, which many systems have, and 7z.so (7-Zip 23 or later) opens some more.",
+the library libarchive.so.13, which many systems have, and 7z.so (7-Zip 23 or later) opens some more."
+        },
     ),
     ("(.furl, .furl.exe, .zip, .7z)", "(.furl, .zip, .7z)"),
     ("  -sfx            make an archive that unpacks itself, whatever its name\n", ""),

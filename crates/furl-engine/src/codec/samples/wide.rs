@@ -3,7 +3,7 @@
 //!
 //! Floats are doubled until they are such numbers: those of 16 or 24 bits that some program has divided by a power of two have nothing left
 //! behind the point then. If it has made them louder as well, or divided them by 32,767, they are multiples of some other number, which can be found.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::Shape;
 use crate::base::bytes::{ByteReader, ByteWriter};

@@ -1,5 +1,5 @@
 //! Finds out how unknown data stores its samples.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::wide::{Wide, settle};
 use super::{MAX_ROW, MIN_ROW, Shape};

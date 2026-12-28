@@ -1,0 +1,63 @@
+# Furl 1.5.5 for Apple Silicon
+
+This independent command-line port runs on Apple Silicon with macOS 14.4 or newer. It is based on [Furl v1.5.5](https://github.com/rockenrooster/Furl/tree/v1.5.5), commit `c1937db`. It uses the original Rust codecs and archive format. The executable runs directly on macOS and requires no Docker, Rosetta, or Rust installation.
+
+## Use the executable
+
+From the directory containing the native `furl` executable, run these in Terminal. Replace the example paths with your own. Choose a new archive name and an empty destination directory.
+
+```sh
+./furl a example.furl "/path/to/input folder" -3
+./furl t example.furl
+./furl x example.furl -o restored
+```
+
+`-2` is the balanced default, `-1` is fast and `-3` is maximum. `./furl l example.furl` lists the contents. A second `a` command with an existing archive updates it. Keep your originals until you have verified the restored files. This is an experimental local build with an ad hoc signature and no Apple notarization.
+
+## What changed
+
+- ARM64 NEON operations implement the lane order, saturation, rounding, checksums and bit operations used by the original codecs. A 256-bit value uses two 128-bit NEON registers. SHA-256 compression uses the project's existing RustCrypto dependency on ARM.
+- Darwin virtual memory, thread waits, clocks, random bytes, file locks and positional I/O replace Linux-specific calls. macOS schedules workers across CPU clusters. Buffered reads and writes avoid the x86 signal handler required by the mapped-file backend.
+- Filename comparisons assume case-insensitive, normalization-insensitive storage. A case-sensitive volume can therefore also receive numbered names for collisions. The Mac build normalizes names imported from other archive formats. It does not preserve Mac extended attributes, resource forks, ownership, ACLs or hard-link relationships. Use ordinary files for testing.
+- This is the CLI only. Windows integration, GPU acceleration and external 7-Zip plugins are unavailable. Other formats depend on macOS library support. The benchmark uses the separate official 7-Zip binary.
+
+## Build from this checkout
+
+Use Xcode command line tools, Python 3 and a native Rust 1.96.0 toolchain. With rustup, run `rustup toolchain install 1.96.0 --profile minimal` once. From the repository root run
+
+```sh
+./apple-silicon/build.sh
+./target/release/furl --help
+```
+
+The build script sets the minimum deployment target and selects the pinned Rust toolchain for that process only. The original Windows workspace target is unnecessary.
+
+## Verify the port
+
+From the repository root, with the same Rust toolchain, run
+
+```sh
+export RUSTUP_TOOLCHAIN=1.96.0 MACOSX_DEPLOYMENT_TARGET=14.4
+python3 tools/benchlock.py --limit 480 -- cargo test --locked --profile sizes -p furl-engine -p furl-tests -p furl-cli --lib --test codecs --test cli -- --test-threads=2
+python3 tools/benchlock.py --limit 600 -- cargo test --locked --profile sizes -p furl-tests --test archives -- released_archives any_number_of_threads a_folder_with_everything passwords files_that_are_packed_already folders_whose_names_differ_in_case without_mappings --test-threads=1
+```
+
+The Apple Silicon tests exercise NEON byte shuffles, sign masks, rounding and integer products. The Mac CLI test for colliding Unicode names imports both spellings from an archive because creating them on a default APFS disk would overwrite one before the test starts. Tests requiring mapped file faults are specific to the other backends.
+
+## Repeat the benchmarks
+
+Download [CPython 3.13.2](https://www.python.org/ftp/python/3.13.2/Python-3.13.2.tar.xz) as `py.tar.xz` and the [Silesia corpus](https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip) as `silesia.zip` into a working directory. Unpack [7-Zip 26.06 for macOS arm64](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac.tar.xz) there as `7zz`. The script verifies both input digests, requires arm64 executables and creates a new CSV. It never writes to the downloads. In the repository root, replace the example input path below.
+
+```sh
+inputs="/path/to/downloads"
+python3 tools/benchlock.py --limit 720 -- python3 apple-silicon/bench.py "$inputs" samples-new.csv --seven "$inputs/7zz"
+python3 tools/benchlock.py --limit 1200 -- python3 apple-silicon/bench.py "$inputs" full-new.csv --seven "$inputs/7zz" --full
+```
+
+The optional interoperability test uses a local copy of the [official Linux x86-64 Furl 1.5.5](https://github.com/rockenrooster/Furl/releases/tag/v1.5.5) executable. It runs only the Linux reference program in Docker Desktop with container networking disabled. Docker may need to download the pinned base image on first use. Neither native benchmark uses Docker.
+
+```sh
+python3 tools/benchlock.py --limit 240 -- python3 apple-silicon/interop.py "$inputs" --linux /path/to/linux/furl
+```
+
+The fixture contains a 6 MiB mixed sample, source bytes, a DEFLATE-compressed ZIP, a generated PCM test signal, a Unicode name, a nested directory and empty entries. Each build tests and extracts archives created by the other at all three compression levels. The script compares the resulting directories and the compressed payload before the index. Platform metadata in the index can differ.

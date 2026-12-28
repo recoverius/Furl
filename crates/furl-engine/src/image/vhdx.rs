@@ -2,7 +2,7 @@
 //!
 //! The order of a new one: names and heads, 1 MB; a log that is empty, 1 MB; facts about the disk, 1 MB; the table with the places of all
 //! blocks; then the blocks. A block of the disk in which there is nothing has no place.
-use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u64};
+use crate::simd::{_mm_crc32_u8, _mm_crc32_u64};
 use std::path::Path;
 
 use super::{Disk, MB, unusable};

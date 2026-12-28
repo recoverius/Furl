@@ -8,6 +8,13 @@ use sha2::{Digest, Sha512};
 
 use crate::base::{Fault, Res, sha256};
 
+#[cfg(target_os = "macos")]
+pub fn random(out: &mut [u8]) -> Res {
+    unsafe { libc::arc4random_buf(out.as_mut_ptr().cast(), out.len()) };
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 pub fn random(out: &mut [u8]) -> Res {
     let mut done = 0;
     while done < out.len() {

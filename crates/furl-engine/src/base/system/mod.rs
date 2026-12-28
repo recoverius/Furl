@@ -10,6 +10,10 @@
 //! - `letters`: old character sets, messages, and local time
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
 #[cfg(windows)]
 mod windows;
 

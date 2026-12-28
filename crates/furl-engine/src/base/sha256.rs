@@ -1,6 +1,8 @@
 //! SHA-256, for contents that nobody can compare any more: two that differ do not have the same, whoever has made them.
+#[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+#[cfg(target_arch = "x86_64")]
 use super::load;
 
 const K: [u32; 64] = [
@@ -16,10 +18,12 @@ const K: [u32; 64] = [
 const BLOCK: usize = 64;
 
 /// Most processors with AVX2 have instructions for it, but not all.
+#[cfg(target_arch = "x86_64")]
 fn has_instructions() -> bool {
     std::is_x86_feature_detected!("sha")
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "sha,sse4.1,ssse3")]
 unsafe fn add_blocks_quickly(state: &mut [u32; 8], data: &[u8]) {
     let order = _mm_set_epi64x(0x0c0d_0e0f_0809_0a0b, 0x0405_0607_0001_0203);
@@ -48,6 +52,17 @@ unsafe fn add_blocks_quickly(state: &mut [u32; 8], data: &[u8]) {
     let (feba, dchg) = (_mm_shuffle_epi32::<0x1b>(abef), _mm_shuffle_epi32::<0xb1>(cdgh));
     let parts = [_mm_blend_epi16::<0xf0>(feba, dchg), _mm_alignr_epi8::<8>(dchg, feba)];
     *state = core::mem::transmute::<[__m128i; 2], [u32; 8]>(parts);
+}
+
+#[cfg(target_arch = "aarch64")]
+fn has_instructions() -> bool {
+    true
+}
+
+#[cfg(target_arch = "aarch64")]
+unsafe fn add_blocks_quickly(state: &mut [u32; 8], data: &[u8]) {
+    // The RustCrypto dependency dispatches to ARM SHA2 instructions.
+    sha2::block_api::compress256(state, data.as_chunks::<BLOCK>().0);
 }
 
 fn add_blocks(state: &mut [u32; 8], data: &[u8]) {

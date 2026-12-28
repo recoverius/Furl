@@ -18,15 +18,18 @@ pub fn name_for(path: &Path) -> Name {
 }
 /// Names with the same key cannot stand beside each other in a folder.
 pub fn key_of(name: &str) -> String {
+    #[cfg(target_os = "macos")]
+    return super::darwin::normalized(name, true);
+    #[cfg(target_os = "linux")]
     name.into()
 }
 /// The same for a path on the disk.
 pub fn key_of_path(path: &Path) -> OsString {
-    path.into()
+    if CASE_MATTERS { path.into() } else { key_of(&path.to_string_lossy()).into() }
 }
 /// The same for all that may be the same file. Here every letter counts.
 pub fn without_case(name: Name) -> Name {
-    name
+    if CASE_MATTERS { name } else { CString::new(key_of(&name.to_string_lossy())).unwrap() }
 }
 
 const PLACE: u32 = 0xf000;
@@ -67,6 +70,8 @@ pub fn disk_name(part: &str) -> PathBuf {
 }
 /// A part of a path from an archive of another kind, so that it can stand in ours. What has been put aside there already stays so: others do that as well.
 pub fn name_from_outside(part: &str) -> String {
+    #[cfg(target_os = "macos")]
+    let part = super::darwin::normalized(part, false);
     part.chars().map(|c| u8::try_from(c).ok().filter(|b| is_foreign(*b)).map_or(c, put_aside)).collect()
 }
 /// A path from ours for an archive of another kind, which has names in Unicode as well: only bytes that are none stay aside, and a backslash if it would not be
@@ -84,7 +89,7 @@ pub fn shown_path(path: &str) -> String {
     disk_name(path).to_string_lossy().into_owned()
 }
 /// Whether "a" and "A" are different names.
-pub const CASE_MATTERS: bool = true;
+pub const CASE_MATTERS: bool = !cfg!(target_os = "macos");
 
 #[cfg(test)]
 mod tests {

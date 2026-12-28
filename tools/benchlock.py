@@ -10,6 +10,33 @@ priority is only slightly raised; never use the high or realtime class for somet
 nothing else on the machine will respond.
 """
 import ctypes, os, subprocess, sys
+if __name__ == "__main__" and sys.platform == "darwin":
+    # macOS has no Job Objects. Serialize our local runs, leaving priority
+    # and memory management to the system. Kill the group on timeout.
+    import argparse, fcntl, signal, tempfile
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--limit", type=float, default=90.)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    command = options.command
+    if command[:1] == ["--"]:
+        command = command[1:]
+    if not command:
+        parser.error("expected a command")
+    with open(os.path.join(tempfile.gettempdir(), "FurlBenchLock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        child = subprocess.Popen(command, start_new_session=True)
+        try:
+            sys.exit(child.wait(timeout=options.limit))
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            sys.exit(124)
+        except KeyboardInterrupt:
+            os.killpg(child.pid, signal.SIGINT)
+            child.wait()
+            sys.exit(130)
+
 from ctypes import wintypes
 
 ABOVE_NORMAL = 0x8000

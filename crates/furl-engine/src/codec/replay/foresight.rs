@@ -1,7 +1,7 @@
 //! What a packer would do next. Nearly all streams of DEFLATE come from zlib or one of its descendants, which look for matches along
 //! chains of places with the same hash and take the first one that is long enough. Whoever knows the content and the settings
 //! knows what they chose.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use crate::base::pool::cancel_point;
 use crate::base::{heap, likely, load};

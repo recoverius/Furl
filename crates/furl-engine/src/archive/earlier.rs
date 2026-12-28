@@ -4,7 +4,7 @@
 //!
 //! A copy always comes from the first place that has the content. Nothing there is a copy from yet another group then,
 //! and whoever wants a single file does not have to follow chains.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::collections::HashSet;
 

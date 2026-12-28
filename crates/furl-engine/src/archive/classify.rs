@@ -1,5 +1,5 @@
 //! Tells what kind of data something is, to pick the way it is compressed.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 

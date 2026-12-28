@@ -10,7 +10,7 @@
 //!   order    every block gathers what was found for it
 //! Memory traffic is what limits this. Samples are few and small, and partitions are small enough for their tables to
 //! stay in the L2 cache.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use std::sync::Mutex;
 use std::thread::ThreadId;
 

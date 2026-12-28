@@ -1,5 +1,5 @@
 //! Entropy coding of LZ sequences and literals.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::models::*;
 use super::parse::{BIT, SequenceSink, log2_16, parse};

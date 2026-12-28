@@ -1,5 +1,5 @@
 //! Splits a block into literals and matches: the fast way, and what all parsers share.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use super::{Effort, FarMatch, MAX_DISTANCE, Parsing, Sequence, optimal};
 use crate::base::heap::Roomy;

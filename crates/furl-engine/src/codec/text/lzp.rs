@@ -6,7 +6,7 @@
 //!
 //! Only about every fourth position is considered, chosen by the four bytes before it, so both sides find the same
 //! ones and most of the data is merely skimmed. Runs and short periods are always considered.
-use core::arch::x86_64::*;
+use crate::simd::*;
 
 use crate::base::{Buffer, likely, load, store, unlikely};
 

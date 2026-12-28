@@ -1,6 +1,6 @@
 //! Files and folders: positional reads and writes from many threads, files as memory, names and times. What is special about a system is in a
 //! folder of its own, with the same functions for all of them.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux;
 mod names;
 mod scan;
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use linux as system;
 #[cfg(windows)]
 use windows as system;
@@ -63,6 +63,7 @@ pub fn set_part_size(bytes: u64) {
 }
 
 /// Below this a plain read is quicker than setting up a mapping.
+#[cfg(not(target_os = "macos"))]
 const MAP_FROM: u64 = 256 * 1024;
 
 impl File {
@@ -422,6 +423,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn mappings() {
         let folder = Folder::new("map");
         let f = File::create(&folder.0.join("x"), true).unwrap();

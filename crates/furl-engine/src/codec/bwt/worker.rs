@@ -1,6 +1,6 @@
 //! What a thread does for the sort of a block except for the scans: it scatters parts of the text and sorts buckets.
 //! Part of two_stage.rs.
-use core::arch::x86_64::*;
+use crate::simd::*;
 use core::cell::Cell;
 use core::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 

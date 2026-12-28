@@ -1,4 +1,8 @@
-# Furl
+# Furl for Apple Silicon
+
+This local fork adds a native ARM64 command-line build for macOS 14.4 and newer. See the [Mac build and usage guide](apple-silicon/README.md) and [native measurements](apple-silicon/RESULTS.md). The upstream release links and benchmarks below refer to the original project.
+
+## Upstream README
 
 An archiver for Windows: a file format (`.furl`), an engine in Rust, a command line tool and an app. The command line tool runs on Linux as well.
 ZIP, 7z, TAR, RAR and many other archives can be opened, too, and the first three made.
