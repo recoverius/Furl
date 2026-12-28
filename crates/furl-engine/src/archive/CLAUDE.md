@@ -45,9 +45,11 @@ repeats within the group itself is found in the same way, instead of by sampling
 besides the copies. Groups are loaded one after the other, while the one before is being packed, by threads that do nothing else (`Reading::readers`), so that the pool never
 waits for the disk.
 
-`read.rs` looks ahead which stretches of a group later ones need (`Lending`), sets them aside when it has been restored, and restores them once more if there is no memory for
-that (`KEEP_AT_MOST`). Tests make groups small to have several (`GROUP_SIZES`, `SmallGroups`); then files are also mapped from a smaller size on, or half of the ways
-would never be seen.
+`read.rs` records which byte ranges each later group needs from each source (`Lending`). If all ranges fit through their last use, each source is decoded once.
+Under pressure, a batch keeps nearby requests together. A range shared by several consumers occupies space only once. The bytes held times the distance in groups
+cannot exceed the cache capacity for one batch. The total charge for active batches cannot exceed the cache budget. A miss always restores the current
+request, even at zero budget. A hit must cover the entire request from that source. Only its last consumer releases the batch, after workers finish copying.
+Tests vary the budget (`KEEP_AT_MOST`) and make groups small (`GROUP_SIZES`, `SmallGroups`) so even short inputs exercise cross-group copies and partial reads.
 
 ## Files that are packed already (`opened.rs`, `codec/replay`)
 

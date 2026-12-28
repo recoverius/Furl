@@ -73,3 +73,9 @@ python3 tools/benchlock.py --limit 900 -- python3 apple-silicon/compare.py "$inp
 ```
 
 This runs all three presets. Use `--levels 1` to select Fast only. The optional `--holdout` test reads the 100 MB `enwik8` file from the input directory, extracted from the [enwik8 download](https://mattmahoney.net/dc/enwik8.zip). The harness checks the input digest. It aborts on a change in fixed-metadata archives, compressed payloads, listings or restored data.
+
+## Checking large archives with repeated data
+
+Run `./furl t "/path/to/archive.furl"` to decode and verify the checksums without writing extracted files. This measures verification, which includes decoding and checksum work. A full restore also writes files and metadata.
+
+The reader reuses overlapping data from nearby groups of files when it cannot keep every repeated range in memory. The existing limit on retained bytes stays at one quarter of estimated available memory, between 256 MiB and 4 GiB. Working buffers, index data and temporary reads need additional RAM. The change applies when reading existing archives, including selective extraction. No repacking is required.

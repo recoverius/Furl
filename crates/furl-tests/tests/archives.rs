@@ -294,9 +294,16 @@ fn groups_that_copy_from_others() {
         let a = good(open_with(&archive, password), &what);
         let packed = a.info().bytes_packed;
         assert!(packed * 10 < once * 15, "{what}: {packed} bytes, and {once} for the first version alone");
-        for keep in [u64::MAX, 0] {
+        for keep in [u64::MAX, 512 << 10, 0] {
             KEEP_AT_MOST.store(keep, Relaxed);
-            let what = format!("{what}, {}", if keep == 0 { "restored again" } else { "kept" });
+            let what = format!(
+                "{what}, {}",
+                match keep {
+                    0 => "restored again",
+                    u64::MAX => "kept",
+                    _ => "bounded cache",
+                }
+            );
             good(a.check(), &what);
             let to = s.fresh();
             never_map(round % 2 != 0);
@@ -607,7 +614,7 @@ fn packed_files(name: &str, ways: &[Way]) {
             assert_ne!(opened, 0, "{what}");
             assert!(megabytes == 1 || opened > streams / 100 * 95, "{what}: {opened} bytes opened of {streams}");
             good(a.check(), &what);
-            for keep in [u64::MAX, 0] {
+            for keep in [u64::MAX, 512 << 10, 0] {
                 KEEP_AT_MOST.store(keep, Relaxed);
                 let to = s.fresh();
                 good(a.extract_all(&to), &what);

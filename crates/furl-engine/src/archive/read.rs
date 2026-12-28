@@ -277,20 +277,39 @@ impl Kept {
     }
 }
 
-/// How much memory may hold what later groups need. The rest is restored once more for everyone who asks for it.
+/// Limit on decoded bytes retained between groups. A miss can start another batch.
 fn room_to_keep() -> u64 {
     (memory::available() / 4).clamp(256 << 20, 4 << 30).min(KEEP_AT_MOST.load(Ordering::Relaxed))
 }
 /// Tests change it to see both ways at work.
 pub static KEEP_AT_MOST: AtomicU64 = AtomicU64::new(u64::MAX);
 
+/// Bytes from one source that must be available to a consumer.
+#[derive(Default)]
+struct Demand {
+    at: usize,
+    ranges: Ranges,
+}
+
+#[derive(Default)]
+struct Plan {
+    /// Consumers of this group, in reverse order after planning.
+    pending: Vec<Demand>,
+    /// Earlier groups that this group reads, once each.
+    sources: Vec<usize>,
+    /// Last consumer of the current batch, and its charge against the cache.
+    until: usize,
+    charged: u64,
+}
+
 /// What groups have to do with each other when some of them copy from others.
 struct Lending<'a> {
     groups: &'a [Group],
-    /// Of every group, what later ones need, and which one is the last of them.
-    needs: Vec<(Ranges, usize)>,
+    plans: Vec<Plan>,
     kept: Vec<Option<Kept>>,
+    capacity: u64,
     room: u64,
+    pressure: bool,
 }
 impl<'a> Lending<'a> {
     fn new(groups: &'a [Group]) -> Self {
@@ -298,42 +317,145 @@ impl<'a> Lending<'a> {
         let count = if any { groups.len() } else { 0 };
         let mut kept = heap::list(count);
         kept.resize_with(count, || None);
-        let mut needs = heap::list(count);
-        needs.resize_with(count, Default::default);
-        Self { groups, needs, kept, room: if any { room_to_keep() } else { 0 } }
+        let mut plans = heap::list(count);
+        plans.resize_with(count, Plan::default);
+        let capacity = if any { room_to_keep() } else { 0 };
+        Self { groups, plans, kept, capacity, room: capacity, pressure: false }
     }
     fn any(&self) -> bool {
-        !self.needs.is_empty()
+        !self.plans.is_empty()
     }
-    /// `wanted`: of group number k.
+
+    /// The caller visits groups in order. Record only ranges needed for the
+    /// requested files, including dependencies of opened streams.
     fn note(&mut self, k: usize, wanted: &[Stretch]) {
         let groups = self.groups;
         needed_from_earlier(&groups[k], wanted, |at, size| {
             let from = group_at(groups, at).unwrap();
-            self.needs[from].0.add(at - groups[from].held, size);
-            self.needs[from].1 = k;
+            if self.plans[from].pending.last().is_none_or(|d| d.at != k) {
+                self.plans[k].sources.add(from);
+                self.plans[from].pending.add(Demand { at: k, ranges: Ranges::default() });
+            }
+            self.plans[from].pending.last_mut().unwrap().ranges.add(at - groups[from].held, size);
         });
     }
-    /// What later groups need of this one, if there is anything.
-    fn of(&self, k: usize) -> Option<&Ranges> {
-        self.needs.get(k).map(|x| &x.0).filter(|x| !x.is_empty())
-    }
-    /// Whether there is room to set that aside.
-    fn has_room_for(&mut self, k: usize) -> bool {
-        let size: u64 = self.needs[k].0.iter().map(|s| s.size).sum();
-        let fits = size <= self.room;
-        self.room -= if fits { size } else { 0 };
-        fits
-    }
-    /// Lets go of what nobody needs after group number k.
-    fn done(&mut self, k: usize) {
-        for (kept, (_, last)) in self.kept.iter_mut().zip(&self.needs) {
-            if *last <= k
-                && let Some(kept) = kept.take()
+
+    /// If every source fits until its last use, keep the old single-decode
+    /// policy even when consumers are very far apart. Count overlaps only once.
+    fn prepare(&mut self, job: Job) -> Res {
+        let mut release = heap::zeros::<u64>(self.plans.len());
+        let mut free = self.capacity;
+        for (k, plan) in self.plans.iter_mut().enumerate() {
+            job.check()?;
+            plan.pending.reverse();
+            if !self.pressure
+                && let Some(last) = plan.pending.first()
             {
-                self.room += kept.data.len() as u64;
+                let mut all = Ranges::default();
+                for d in &plan.pending {
+                    job.check()?;
+                    for s in d.ranges.iter() {
+                        all.add(s.offset, s.size);
+                    }
+                }
+                let bytes = all.iter().map(|s| s.size).sum::<u64>();
+                if bytes > free {
+                    self.pressure = true;
+                } else {
+                    free -= bytes;
+                    release[last.at] += bytes;
+                }
+            }
+            free += release[k];
+        }
+        Ok(())
+    }
+
+    /// Make a single batch for the current read and as many following reads
+    /// as fit. Under pressure, charge for distance as well as size: half the
+    /// cache can stay for two groups, a hundredth for a hundred groups.
+    /// A miss for the current consumer is mandatory, even with zero cache.
+    fn batch(&mut self, from: usize, k: usize, job: Job) -> Res<Option<Ranges>> {
+        let plan = &mut self.plans[from];
+        let mut ranges = Ranges::default();
+        let mut bytes = 0u64;
+        let mut until = k;
+        if from != k && plan.pending.last().is_none_or(|d| d.at != k) {
+            return Err(Fault::Damaged);
+        }
+        while let Some(d) = plan.pending.last() {
+            job.check()?;
+            let limit = match d.at.checked_sub(k).ok_or(Fault::Damaged)? {
+                0 => u64::MAX,
+                distance if self.pressure => self.room.min(self.capacity / distance as u64),
+                _ => self.room,
+            };
+            // Both inputs are disjoint internally. Only the part not yet
+            // covered needs space. Leave a non-fitting request for the next miss.
+            let mut total = bytes;
+            for s in d.ranges.iter() {
+                let mut extra = s.size;
+                ranges.each(s.offset, s.size, |_, n| extra -= n);
+                total += extra;
+                if total > limit {
+                    break;
+                }
+            }
+            if total > limit {
+                break;
+            }
+            let d = plan.pending.pop().unwrap();
+            until = d.at;
+            bytes = total;
+            if ranges.is_empty() {
+                ranges = d.ranges;
+            } else {
+                for s in d.ranges.iter() {
+                    ranges.add(s.offset, s.size);
+                }
             }
         }
+        plan.until = until;
+        plan.charged = if until > k { bytes } else { 0 };
+        self.room -= plan.charged;
+        Ok((bytes != 0).then_some(ranges))
+    }
+
+    /// Restore missing sources before any worker starts copying. A hit means
+    /// that every requested range from that source is already present.
+    fn begin(&mut self, k: usize, c: &Container, job: Job, chained: bool) -> Res<Option<Ranges>> {
+        if !self.any() {
+            return Ok(None);
+        }
+        for i in 0..self.plans[k].sources.len() {
+            let from = self.plans[k].sources[i];
+            if self.kept[from].is_none() {
+                let which = self.batch(from, k, job)?.ok_or(Fault::Damaged)?;
+                self.kept[from] = Some(restore(c, &self.groups[from], &which, job, chained)?);
+            }
+        }
+        self.batch(k, k, job)
+    }
+
+    /// Only sources actually used here can expire here. A one-use miss
+    /// occupies scratch space for this group but has no cache charge.
+    fn done(&mut self, k: usize, kept: Option<Kept>) {
+        if !self.any() {
+            return;
+        }
+        // A batch can occupy a recycled block much larger than its payload.
+        // On expiry under pressure return those pages to the system.
+        let _release = self.pressure.then(memory::goodbye);
+        self.kept[k] = kept;
+        for i in 0..self.plans[k].sources.len() {
+            let from = self.plans[k].sources[i];
+            let plan = &mut self.plans[from];
+            if plan.until == k {
+                self.kept[from] = None;
+                self.room += core::mem::take(&mut plan.charged);
+            }
+        }
+        debug_assert!(self.room <= self.capacity);
     }
     fn copy(&self, at: u64, to: &mut [u8]) -> Res {
         let from = group_at(self.groups, at).ok_or(Fault::Damaged)?;
@@ -436,37 +558,15 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
                 lending.note(k, &stretches(g, &parts));
             }
         }
+        lending.prepare(job)?;
     }
     let mut first = 0;
     for (k, g) in groups.iter().enumerate() {
         job.check()?;
         let parts = parts_of(g, &mut first);
-        if parts.is_empty() && lending.of(k).is_none() {
+        let keep = lending.begin(k, c, job, chained)?;
+        if parts.is_empty() && keep.is_none() {
             continue;
-        }
-        let mut again: Vec<usize> = Vec::new();
-        if lending.any() && !parts.is_empty() {
-            // what there was no room for has to be restored once more, as much of it as this group needs
-            let mut missing: Vec<(usize, Ranges)> = Vec::new();
-            needed_from_earlier(g, &stretches(g, &parts), |at, size| {
-                let from = group_at(groups, at).unwrap();
-                if lending.kept[from].is_none() {
-                    let i = missing.partition_point(|x| x.0 < from);
-                    if missing.get(i).is_none_or(|x| x.0 != from) {
-                        missing.make_room(1);
-                        missing.insert(i, (from, Ranges::default()));
-                    }
-                    missing[i].1.add(at - groups[from].held, size);
-                }
-            });
-            for (from, which) in missing {
-                lending.kept[from] = Some(restore(c, &groups[from], &which, job, chained)?);
-                again.add(from);
-            }
-        }
-        let keep = lending.of(k).is_some() && lending.has_room_for(k);
-        if parts.is_empty() && !keep {
-            continue; // whoever needs it will ask for it
         }
         for p in &parts {
             // the next group goes on where a leaf begins
@@ -491,18 +591,12 @@ pub fn decode_items(c: &Container, items: &[Item], chained: bool, request: Reque
             request: Common { job, status, check, part_size },
             states: &states,
             parts: &parts,
-            keep: lending.of(k).filter(|_| keep),
+            keep: keep.as_ref(),
             lending: &lending,
             help: help.as_ref(),
         };
         let kept = of_group.decode(chained)?;
-        for from in again {
-            lending.kept[from] = None;
-        }
-        if keep {
-            lending.kept[k] = kept;
-        }
-        lending.done(k);
+        lending.done(k, kept);
         for p in &parts {
             let s = &mut states[p.state];
             if *s.left.get_mut() == 0 {
@@ -770,5 +864,164 @@ impl OfGroup<'_> {
             }
             Ok(kept)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_job(test: impl FnOnce(Job)) {
+        let pool = Pool::new(1).unwrap();
+        let stop = StopToken::new();
+        attempt(|| {
+            test(Job { pool: &pool, stop: &stop, bytes_done: &AtomicU64::default() });
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    fn groups(n: usize) -> Vec<Group> {
+        (0..n).map(|k| Group { held: 100 * k as u64, raw_size: 100, ..Default::default() }).collect()
+    }
+
+    fn copy(groups: &mut [Group], k: usize, source: u64, size: u64) {
+        let g = &mut groups[k];
+        let to = g.repeats.last().map_or(0, Repeat::end);
+        g.repeats.push(Repeat { to, from: source as i64 - g.held as i64, size });
+    }
+
+    fn plan<'a>(groups: &'a [Group], cap: u64, job: Job) -> Lending<'a> {
+        let mut l = Lending::new(groups);
+        l.capacity = cap;
+        l.room = cap;
+        for i in 0..groups.len() {
+            l.note(i, &[]);
+        }
+        l.prepare(job).unwrap();
+        l
+    }
+
+    #[test]
+    fn one_miss_covers_the_next_consumers_and_releases_the_bytes() {
+        with_job(|job| {
+            let mut g = groups(9);
+            // The first use is far away, then two adjacent groups need overlapping ranges.
+            copy(&mut g, 4, 10, 5);
+            copy(&mut g, 5, 12, 4);
+            copy(&mut g, 5, 13, 2);
+            copy(&mut g, 6, 14, 3);
+            copy(&mut g, 8, 70, 40);
+            let mut l = plan(&g, 14, job);
+            assert!(l.pressure);
+            assert!(l.batch(0, 0, job).unwrap().is_none());
+            assert_eq!(l.plans[5].sources, [0]);
+            let first = l.batch(0, 4, job).unwrap().unwrap();
+            let parts: Vec<_> = first.iter().map(|s| (s.offset, s.size)).collect();
+            assert_eq!(parts, [(10, 7)]);
+            assert_eq!(l.room, 7);
+            assert_eq!(l.plans[0].until, 6);
+            let data: Vec<u8> = (0..100).collect();
+            l.kept[0] = Some(unsafe { Kept::new(&g[0], &first, data.as_ptr(), job.pool) }.unwrap());
+            for k in 4..=6 {
+                for r in g[k].far_copies() {
+                    let mut out = vec![0; r.size as usize];
+                    let at = g[k].source_of(r);
+                    l.copy(at, &mut out).unwrap();
+                    assert_eq!(out, data[at as usize..(at + r.size) as usize]);
+                }
+                l.done(k, None);
+            }
+            assert_eq!(l.room, 14);
+            assert!(l.kept[0].is_none());
+            let large = l.batch(0, 8, job).unwrap().unwrap();
+            assert_eq!(large.iter().next().unwrap().size, 40);
+            assert_eq!(l.room, 14);
+            l.done(8, None);
+            assert_eq!(l.room, 14);
+        });
+    }
+
+    #[test]
+    fn enough_room_keeps_distant_overlapping_requests_and_zero_room_still_reads() {
+        with_job(|job| {
+            let mut g = groups(12);
+            copy(&mut g, 2, 0, 12);
+            copy(&mut g, 11, 6, 10);
+            let mut full = plan(&g, 16, job);
+            assert!(!full.pressure);
+            assert!(full.batch(0, 0, job).unwrap().is_some());
+            assert_eq!((full.room, full.plans[0].until), (0, 11));
+            let mut none = plan(&g, 0, job);
+            assert!(none.batch(0, 0, job).unwrap().is_none());
+            for k in [2, 11] {
+                assert!(none.batch(0, k, job).unwrap().is_some());
+                assert_eq!(none.plans[0].until, k);
+                none.done(k, None);
+                assert_eq!(none.room, 0);
+            }
+        });
+    }
+
+    #[test]
+    fn interleaved_sources_cover_exactly_the_requested_bytes() {
+        with_job(|job| {
+            let mut g = groups(48);
+            let mut seed = 19u32;
+            let mut next = |n| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                (seed >> 8) as u64 % n
+            };
+            for k in 6..g.len() {
+                for _ in 0..10 {
+                    copy(&mut g, k, next(6) * 100 + next(90), next(9) + 1);
+                }
+            }
+            let raw: Vec<u8> = (0..600).map(|i| (i * 43) as u8).collect();
+            for cap in [0, 1, 16, 63, 117, 256, 512, 600] {
+                let mut l = plan(&g, cap, job);
+                let make = |from: usize, which: &Ranges| unsafe {
+                    Kept::new(&g[from], which, raw.as_ptr().add(100 * from), job.pool).unwrap()
+                };
+                for (k, group) in g.iter().enumerate() {
+                    for &from in &l.plans[k].sources.clone() {
+                        if l.kept[from].is_none() {
+                            let which = l.batch(from, k, job).unwrap().unwrap();
+                            l.kept[from] = Some(make(from, &which));
+                        }
+                    }
+                    for c in group.far_copies() {
+                        let at = group.source_of(c);
+                        let mut out = vec![0; c.size as usize];
+                        l.copy(at, &mut out).unwrap();
+                        assert_eq!(out, raw[at as usize..(at + c.size) as usize]);
+                    }
+                    let keep = l.batch(k, k, job).unwrap().map(|which| make(k, &which));
+                    l.done(k, keep);
+                    let live: u64 = l.kept.iter().flatten().map(|x| x.data.len() as u64).sum();
+                    assert_eq!(l.room + live, cap);
+                }
+                assert!(l.kept.iter().all(Option::is_none));
+                assert!(l.plans.iter().all(|p| p.pending.is_empty()));
+            }
+        });
+    }
+
+    #[test]
+    fn planning_respects_partial_reads_and_cancellation() {
+        with_job(|job| {
+            let mut g = groups(3);
+            copy(&mut g, 2, 8, 24);
+            let mut l = Lending::new(&g);
+            l.capacity = 8;
+            l.room = 8;
+            l.note(2, &[Stretch { offset: 4, size: 8 }]);
+            l.prepare(job).unwrap();
+            let which = l.batch(0, 0, job).unwrap().unwrap();
+            let spans: Vec<_> = which.iter().map(|s| (s.offset, s.size)).collect();
+            assert_eq!(spans, [(12, 8)]);
+            job.stop.stop();
+            assert!(matches!(Lending::new(&g).prepare(job), Err(Fault::Cancelled)));
+        });
     }
 }
