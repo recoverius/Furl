@@ -61,3 +61,15 @@ python3 tools/benchlock.py --limit 240 -- python3 apple-silicon/interop.py "$inp
 ```
 
 The fixture contains a 6 MiB mixed sample, source bytes, a DEFLATE-compressed ZIP, a generated PCM test signal, a Unicode name, a nested directory and empty entries. Each build tests and extracts archives created by the other at all three compression levels. The script compares the resulting directories and the compressed payload before the index. Platform metadata in the index can differ.
+
+## Compare two native builds
+
+The 7-Zip benchmark includes Fast (`-1` against `-mx3`), Balanced (`-2` against `-mx5`) and Maximum (`-3` against `-mx9`). Append `--preset fast`, `--preset balanced` or `--preset maximum` to either benchmark command to select one pair.
+
+[Optimization measurements](OPTIMIZATION.md) compare Furl builds separately from 7-Zip. To repeat them, supply the two native executables and the public inputs described above. Run from the repository root with a fresh CSV path.
+
+```sh
+python3 tools/benchlock.py --limit 900 -- python3 apple-silicon/compare.py "$inputs" /path/to/control /path/to/candidate trial.csv
+```
+
+This runs all three presets. Use `--levels 1` to select Fast only. The optional `--holdout` test reads the 100 MB `enwik8` file from the input directory, extracted from the [enwik8 download](https://mattmahoney.net/dc/enwik8.zip). The harness checks the input digest. It aborts on a change in fixed-metadata archives, compressed payloads, listings or restored data.

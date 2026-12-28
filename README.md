@@ -1,6 +1,6 @@
 # Furl for Apple Silicon
 
-This local fork adds a native ARM64 command-line build for macOS 14.4 and newer. See the [Mac build and usage guide](apple-silicon/README.md) and [native measurements](apple-silicon/RESULTS.md). The upstream release links and benchmarks below refer to the original project.
+This local fork adds a native ARM64 command-line build for macOS 14.4 and newer. See the [Mac build and usage guide](apple-silicon/README.md), [native measurements including Fast](apple-silicon/RESULTS.md) and [ARM optimization trials](apple-silicon/OPTIMIZATION.md). The upstream release links and benchmarks below refer to the original project.
 
 ## Upstream README
 

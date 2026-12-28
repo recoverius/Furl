@@ -11,6 +11,11 @@ import time
 import zipfile
 
 
+# 7-Zip calls -mx3 Fast, -mx1 Fastest, and -mx9 Ultra.
+PRESETS = {"maximum": ("-3", "-mx9"), "balanced": ("-2", "-mx5"), "fast": ("-1", "-mx3")}
+FURL_LEVELS = {pair[0] for pair in PRESETS.values()}
+
+
 def checked(folder, name, expected):
     path = folder / name
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
@@ -48,7 +53,7 @@ def trial(name, data, preset, opts):
         (cwd / name).write_bytes(data)
         # Read the file once before packing, as in the original Mac comparison.
         original = (cwd / name).read_bytes()
-        furl = preset in ("-2", "-3")
+        furl = preset in FURL_LEVELS
         exe = opts.furl if furl else opts.seven
         archive = "a.furl" if furl else "a.7z"
         pack = elapsed(cwd, [exe, "a", archive, name, preset])
@@ -65,7 +70,10 @@ def main():
     parser.add_argument("--furl", type=Path, default=Path("target/release/furl"))
     parser.add_argument("--seven", type=Path, required=True)
     parser.add_argument("--full", action="store_true", help="use entire Silesia corpus instead of the three samples")
+    parser.add_argument("--preset", choices=PRESETS, help="run only this pair of levels (default: all three)")
     opts = parser.parse_args()
+    pairs = [PRESETS[opts.preset]] if opts.preset else PRESETS.values()
+    modes = tuple(mode for pair in pairs for mode in pair)
     opts.furl = opts.furl.resolve(strict=True)
     opts.seven = opts.seven.resolve(strict=True)
     for exe in (opts.furl, opts.seven):
@@ -76,14 +84,13 @@ def main():
         writer.writerow(["Input", "Bytes", "Runtime", "Tool", "Trial", "Preset", "Archive bytes",
                          "Pack seconds", "Extract seconds", "Byte comparison"])
         for name, data in inputs(opts.folder, opts.full):
-            modes = ("-3", "-mx9", "-2", "-mx5")
             results = {m: [] for m in modes}
             print(name, len(data), hashlib.sha256(data).hexdigest(), flush=True)
             for i in range(3):
                 for preset in modes[::(-1)**i]:
                     row = trial(name, data, preset, opts)
                     results[preset].append(row)
-                    tool = "7-Zip" if "mx" in preset else "Furl"
+                    tool = "Furl" if preset in FURL_LEVELS else "7-Zip"
                     size, pack, extract = row
                     writer.writerow([name, len(data), "macOS arm64", tool, i+1, preset, size,
                                      f"{pack:.6f}", f"{extract:.6f}", "OK"])

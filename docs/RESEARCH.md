@@ -6,6 +6,10 @@ moment; a percent here is a percent of the archive.
 Written while Furl was in C++ (up to version 1.1.1). The Rust version works the same way, and functions kept their names: `direct_encoder.cpp` is
 `archive/direct.rs` now, `optimal.cpp` and `far.cpp` are in `codec/lz`. `tools/same.py` compared what two compilers made; now there is only one.
 
+## Apple Silicon fork
+
+The [native comparison](../apple-silicon/OPTIMIZATION.md) tested each NEON change separately at Fast, Balanced and Maximum. A CPU profile trained on the original project's sources, a native executable and synthetic logs was discarded. On full Silesia, Balanced took 4.3% longer to pack and 5.7% longer to extract with that profile.
+
 ## Text
 
 - The run coder behind the block sort is close to what can be had: a much stronger model (more contexts, two passes) gained

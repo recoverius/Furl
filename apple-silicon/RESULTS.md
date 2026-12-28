@@ -2,11 +2,24 @@
 
 Both executables ran natively on a 12-core M3 Pro with 18 GiB of RAM and macOS 26.4.1. Furl was the Apple Silicon port of 1.5.5 compiled with Rust 1.96.0 in the release profile. The official 7-Zip 26.06 arm64 executable produced .7z files. Each program chose its own default thread count.
 
-For each of four inputs, I ran both programs at two presets, three times per preset. I alternated the order between runs and used fresh archive and extraction paths. The tables report medians, with MB equal to 1,000,000 bytes. Times include process startup and file I/O. Input preparation and verification were outside the timer. Files were in the operating system cache. These are elapsed times on one laptop. Memory and energy consumption were not measured.
+For each of four inputs, I ran both programs at three presets, three times per preset. Fast was measured in a later session with the same original binaries. See [the separate optimization trials](OPTIMIZATION.md) for the later code changes. I alternated the order between runs and used fresh archive and extraction paths. The tables report medians, with MB equal to 1,000,000 bytes. Times include process startup and file I/O. Input preparation and verification were outside the timer. Files were in the operating system cache. These are elapsed times on one laptop. Memory and energy consumption were not measured.
 
 Each run restored the file byte for byte. The CLI programs processed one input file at a time. Furl's index includes file metadata, so archive sizes can differ by a few bytes between fresh copies. The size comparison uses the 7-Zip output as the denominator.
 
-[36 original-sample trials](native.csv) · [12 full-corpus trials](silesia.csv) · [Build and reproduction instructions](README.md)
+[54 original-sample trials](native.csv) · [18 full-corpus trials](silesia.csv) · [Build and reproduction instructions](README.md)
+
+## Fast compression
+
+Furl `-1` and 7-Zip `-mx3` are the Fast presets. 7-Zip calls `-mx1` Fastest. The time ratio divides 7-Zip packing time by Furl packing time.
+
+| Input | Furl MB | 7-Zip MB | Furl size vs 7-Zip | Furl pack | 7-Zip pack | Time ratio | Furl extract | 7-Zip extract |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| CPython source sample | 9.791 | 9.711 | 0.82% larger | 0.0470 s | 0.8606 s | 18.32× | 0.0285 s | 0.1086 s |
+| Mixed sample | 2.213 | 2.349 | 5.80% smaller | 0.0385 s | 0.2566 s | 6.66× | 0.0141 s | 0.0597 s |
+| CPython XZ file | 22.621 | 22.623 | 0.01% smaller | 0.0198 s | 2.5529 s | 128.86× | 0.0143 s | 0.0171 s |
+| Full Silesia | 57.706 | 56.393 | 2.33% larger | 0.2848 s | 2.7677 s | 9.72× | 0.1811 s | 0.2890 s |
+
+Fast produced larger files than 7-Zip Fast on the full corpus and the CPython sample. Neither tool reduced the size of the XZ file. Both added a small amount of overhead. The first Fast run on the CPython source sample took 0.440 s, compared with about 0.047 s in each subsequent run. All three are included.
 
 ## Maximum compression
 
