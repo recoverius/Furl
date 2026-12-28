@@ -321,7 +321,11 @@ impl<const STATES: usize> RansReader<STATES> {
         let v = x & (PROB_ONE - 1);
         let gt = _mm256_cmpgt_epi16(dist, _mm256_set1_epi16(v as i16));
         // no lane above: 32/2 - 1
-        let s = (_tzcnt_u32(_mm256_movemask_epi8(gt) as u32) >> 1).wrapping_sub(1);
+        #[cfg(target_arch = "aarch64")]
+        let lane = first_true_epi16(gt);
+        #[cfg(target_arch = "x86_64")]
+        let lane = _tzcnt_u32(_mm256_movemask_epi8(gt) as u32) >> 1;
+        let s = lane.wrapping_sub(1);
         let (start, freq) = Spread::of(dist).at(s);
         self.refill(state, freq.wrapping_mul(x >> PROB_BITS).wrapping_add(v).wrapping_sub(start));
         s

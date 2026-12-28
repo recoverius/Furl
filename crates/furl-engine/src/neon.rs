@@ -33,10 +33,6 @@ pub unsafe fn _mm_crc32_u64(c: u64, x: u64) -> u64 {
     __crc32cd(c as u32, x) as u64
 }
 #[inline(always)]
-pub unsafe fn _tzcnt_u32(x: u32) -> u32 {
-    x.trailing_zeros()
-}
-#[inline(always)]
 pub unsafe fn _tzcnt_u64(x: u64) -> u64 {
     x.trailing_zeros().into()
 }
@@ -485,6 +481,17 @@ pub unsafe fn _mm_movemask_epi8(a: __m128i) -> i32 {
 pub unsafe fn _mm256_movemask_epi8(a: __m256i) -> i32 {
     _mm_movemask_epi8(a.0) | (_mm_movemask_epi8(a.1) << 16)
 }
+/// Index of the first true 16-bit comparison lane, or 16 when none match.
+/// Each lane is all ones or all zeros. Narrow to one byte per lane, then
+/// take the middle eight bits of each byte pair. This leaves four bits per
+/// lane in a single scalar, without constructing two x86 byte masks.
+#[inline(always)]
+pub unsafe fn first_true_epi16(mask: __m256i) -> u32 {
+    let bytes = vmovn_high_u16(vmovn_u16(cast(mask.0)), cast(mask.1));
+    let nibbles = vshrn_n_u16::<4>(cast(bytes));
+    vget_lane_u64::<0>(cast(nibbles)).trailing_zeros() >> 2
+}
+
 #[inline(always)]
 pub unsafe fn _mm256_testz_si256(a: __m256i, b: __m256i) -> i32 {
     let v = _mm256_and_si256(a, b);
@@ -690,6 +697,15 @@ pub unsafe fn _mm256_movemask_pd(a: __m256d) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_true_matches_all_comparison_masks() {
+        for mask in 0..=u16::MAX {
+            let lanes: [u16; 16] = core::array::from_fn(|i| if mask & (1 << i) == 0 { 0 } else { u16::MAX });
+            let actual = unsafe { first_true_epi16(cast(lanes)) };
+            assert_eq!(actual, mask.trailing_zeros(), "mask {mask:016b}");
+        }
+    }
+
     #[test]
     fn bits_are_numbered_from_the_lowest_byte() {
         unsafe {
