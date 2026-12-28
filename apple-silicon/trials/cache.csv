@@ -1,0 +1,5 @@
+variant,cache_policy,wall_seconds,logical_MB_per_s,peak_resident_bytes,user_cpu_seconds,system_cpu_seconds,files_verified,restore_calls,blocks_reread,compressed_bytes_reread,restore_seconds
+Original,fixed 1 GiB,757.934,268.44,2994782208,4367.969,159.845,295804,5812,238941,124230923147,638.768
+Batched,fixed 1 GiB,180.897,1124.74,3949281280,1194.261,47.867,295804,589,55145,34374608344,81.31
+"Batched, release on expiry",fixed 1 GiB,197.06,1032.49,3220799488,1236.904,70.571,295804,589,55145,34374608344,87.653
+Selected standard release,automatic,200.513,1014.71,3297656832,1165.57,66.136,295804,,,,

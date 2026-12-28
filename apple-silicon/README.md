@@ -39,7 +39,8 @@ From the repository root, with the same Rust toolchain, run
 ```sh
 export RUSTUP_TOOLCHAIN=1.96.0 MACOSX_DEPLOYMENT_TARGET=14.4
 python3 tools/benchlock.py --limit 480 -- cargo test --locked --profile sizes -p furl-engine -p furl-tests -p furl-cli --lib --test codecs --test cli -- --test-threads=2
-python3 tools/benchlock.py --limit 600 -- cargo test --locked --profile sizes -p furl-tests --test archives -- released_archives any_number_of_threads a_folder_with_everything passwords files_that_are_packed_already folders_whose_names_differ_in_case without_mappings --test-threads=1
+python3 tools/benchlock.py --limit 600 -- cargo test --locked --profile sizes -p furl-tests --test archives -- released_archives groups_that_copy_from_others groups_that_others_need changes_when_groups_copy_from_others parts_of_an_archive a_folder_with_everything passwords files_that_are_packed_already without_mappings cancelling damage --test-threads=1
+python3 tools/benchlock.py --limit 330 -- cargo test --locked --profile sizes -p furl-tests --test versions -- versions_in_small_groups nothing_is_copied_from_holes damage_is_found --test-threads=1
 ```
 
 The Apple Silicon tests exercise NEON byte shuffles, sign masks, rounding and integer products. The Mac CLI test for colliding Unicode names imports both spellings from an archive because creating them on a default APFS disk would overwrite one before the test starts. Tests requiring mapped file faults are specific to the other backends.

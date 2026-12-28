@@ -1,8 +1,58 @@
 # Furl for Apple Silicon
 
-This local fork adds a native ARM64 command-line build for macOS 14.4 and newer. See the [Mac build and usage guide](apple-silicon/README.md), [native measurements including Fast](apple-silicon/RESULTS.md) and [ARM optimization trials](apple-silicon/OPTIMIZATION.md). The upstream release links and benchmarks below refer to the original project.
+A native ARM64 command-line port of [Furl 1.5.5](https://github.com/rockenrooster/Furl/tree/v1.5.5) for **macOS 14.4 or newer**. It reads and writes the same `.furl` archives as the upstream Windows and Linux builds. This fork uses ARM NEON for compression and extraction and reuses decoded data when several parts of an archive need the same bytes.
 
-## Upstream README
+[Build and usage guide](apple-silicon/README.md) · [Optimization trials](apple-silicon/OPTIMIZATION.md) · [7-Zip comparison](apple-silicon/RESULTS.md) · [MIT license](LICENSE)
+
+## Build and try it
+
+This fork distributes source only. Install Xcode Command Line Tools, Python 3 and native Rust 1.96.0. With rustup installed, run the following from the repository root.
+
+```sh
+rustup toolchain install 1.96.0 --profile minimal
+./apple-silicon/build.sh
+./target/release/furl a example.furl README.md -2
+./target/release/furl t example.furl
+./target/release/furl x example.furl -o restored
+```
+
+Choose **Fast** (`-1`) for speed, **Balanced** (`-2`, the default) for everyday use, or **Maximum** (`-3`) for smaller archives. The CLI runs without Docker or Rosetta. It does not preserve Mac extended attributes, resource forks, ownership, ACLs or hard-link relationships.
+
+## Apple Silicon benchmarks
+
+All measurements below used a 12-core M3 Pro with 18 GiB of RAM. The two experiments measure different operations.
+
+### Verifying a large archive with repeated data
+
+The new cache cut verification time from **12 min 38 s to 3 min 17 s** at the same 1 GiB cache allowance. The reader combines nearby requests for the same data and releases expired buffers under memory pressure. Existing archives benefit without repacking.
+
+| Reader | Verification | Repeat decodes | Compressed bytes reread | Peak RAM |
+|---|---:|---:|---:|---:|
+| Before cache changes | 757.93 s | 5,812 | 124.23 GB | 2.995 GB |
+| New cache | 197.06 s | 589 | 34.37 GB | 3.221 GB |
+
+That is **3.85× the verification throughput** at a cost of 226 MB more peak RAM. Each reader ran once on the same 32.44 GB Balanced archive representing 203.46 GB of data on an external SSD. The `t` command reconstructs data and checks file checksums without writing the restored folder. With automatic cache sizing, the release build verified all 295,804 files in 200.51 seconds. Results depend on how often data repeats across groups.
+
+[Cache methodology and tradeoffs](apple-silicon/OPTIMIZATION.md#deduplication-cache) · [Aggregate measurements](apple-silicon/trials/cache.csv)
+
+### Packing and extracting the 212 MB Silesia corpus
+
+These trials isolate the two NEON optimizations. Each arrow shows the original Mac port followed by the NEON build, before the cache changes. Times are medians of six packing pairs and ten extraction pairs per preset.
+
+| Preset | Archive size | Pack before → after | Extract before → after |
+|---|---:|---:|---:|
+| Fast `-1` | 57.706 MB | 0.2869 → 0.2748 s | 0.1622 → 0.1513 s |
+| Balanced `-2` | 48.065 MB | 0.4597 → 0.4449 s | 0.4376 → 0.3485 s |
+| Maximum `-3` | 42.593 MB | 1.8196 → 1.6504 s | 0.4833 → 0.4244 s |
+
+The optimized builds preserved compressed payloads across all 15 input and preset combinations. With timestamps fixed, complete archives matched byte for byte. The final cache build passed 187 tests and exchanged archives with the official Linux build at all three levels.
+
+See the [paired trials and raw data](apple-silicon/OPTIMIZATION.md) for variability across inputs. The [separate comparison with 7-Zip 26.06](apple-silicon/RESULTS.md) used the original Mac port. On full Silesia, Furl Fast took 0.285 s to pack versus 2.768 s for 7-Zip Fast, and produced a 2.33% larger archive.
+
+---
+
+<details>
+<summary>Upstream README — Windows app, Linux CLI and Ryzen benchmarks</summary>
 
 An archiver for Windows: a file format (`.furl`), an engine in Rust, a command line tool and an app. The command line tool runs on Linux as well.
 ZIP, 7z, TAR, RAR and many other archives can be opened, too, and the first three made.
@@ -176,3 +226,5 @@ Furl is under the [MIT License](LICENSE). `THIRD-PARTY-NOTICES.md` lists what ot
 It comes with `7z.dll` from 7-Zip by Igor Pavlov (https://www.7-zip.org, where its source code is, too). 7-Zip is licensed under the
 GNU LGPL, some parts under BSD licenses, and its code for RAR may not be used to make a program that creates RAR archives. See
 `third_party/7-Zip/License.txt`, which has to go along with the library.
+
+</details>

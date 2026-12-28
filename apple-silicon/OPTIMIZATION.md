@@ -4,7 +4,7 @@ We compared native arm64 executables on a 12-core M3 Pro with 18 GiB of RAM and 
 
 **Result.** Keep the two NEON changes. On full Silesia the combined build cut compression time by 4.2% at Fast, 3.2% at Balanced and 9.3% at Maximum. Extraction took 6.7%, 20.4% and 12.2% less time. The 100 MB enwik8 check showed smaller packing gains and similar extraction gains at Balanced and Maximum. Fast timings on small inputs varied. See [the full table](#both-changes-against-the-original-mac-executable) and [the longer Fast comparison](#fast-repeat).
 
-Across the completed optimization runs, 848 timed packs and 1,388 timed extractions passed. For every one of the 15 input and preset combinations, all tested builds produced the same compressed payload. The comparison also required byte-identical complete archives when metadata was fixed. The previous 203 GB private build folder was not part of this test.
+Across the completed optimization runs, 848 timed packs and 1,388 timed extractions passed. For every one of the 15 input and preset combinations, all tested builds produced the same compressed payload. The comparison also required byte-identical complete archives when metadata was fixed. The [large-archive cache test](#deduplication-cache) ran separately.
 
 ## How to read the measurements
 
@@ -80,3 +80,21 @@ See the [build and comparison guide](README.md#compare-two-native-builds). The o
 The selected source passed formatting, Clippy with warnings treated as errors, and 179 tests comprising 110 engine tests, 41 codec tests, 17 CLI tests and 11 archive tests. The upstream fixture generator was intentionally ignored. This included all 24 released archive fixtures and checks at 1, 2, 5, 32 and 100 threads. The optimized Mac and official Linux 1.5.5 executables read each other's archives and generated identical compressed payloads on the interoperability fixture at all three levels.
 
 The optimized executable tested here has SHA-256 `249b8fb463a1e16ed87f155a3e1d847ff2edaaac8b66f1229eddc41c7fbdfa9a`. The original packaged executable has SHA-256 `c9d277855a692621dcbb09e2ff3756d2234e3cc80f5b7bb18a3e0ff64395c488`.
+
+## Deduplication cache
+
+For the [controlled measurements](trials/cache.csv), the reader before the cache change (`10b41d5`) and two cache variants used a fixed 1 GiB allowance. Each ran once, sequentially, with identical instrumentation and without flushing the system file cache. The existing Balanced archive was on an external SSD. The input is private, so only aggregate measurements are available. These timings measure whole-process verification. Throughput divides the uncompressed byte count by wall time.
+
+| Variant | Wall time | Logical throughput | Peak resident memory | Repeat decodes |
+|---|---:|---:|---:|---:|
+| Original reader | 757.93 s | 268.4 MB/s | 2.995 GB | 5,812 |
+| Batched reuse | 180.90 s | 1,124.7 MB/s | 3.949 GB | 589 |
+| Batched reuse with expired buffers released | 197.06 s | 1,032.5 MB/s | 3.221 GB | 589 |
+
+The first change groups nearby requests for overlapping ranges. If all the data fits, the reader still decodes each source only once. The second change returns expired buffers to the operating system under pressure. We kept both changes in `cf05081`. Releasing buffers cost 16.2 seconds compared with batching alone and saved 728 MB of peak resident memory. The cache allowance covers retained decoded bytes. Working buffers, index structures and allocator overhead also contribute to peak RAM.
+
+The repeat-decode counters cover calls to reconstruct earlier ranges. Reread bytes count logical requests for compressed blocks, some of which macOS may serve from memory. The ordinary release executable used automatic sizing and no diagnostic counters. It completed verification in 200.51 seconds with 3.298 GB peak resident memory. Eleven separately restored files totaling 171.6 MB matched the originals byte for byte.
+
+A small archive may have no cross-group references. In 24 alternating pairs on one such Fast Silesia archive, the new reader's median verification time was 0.0894 s versus 0.0906 s before. Median extraction time was 0.1370 s versus 0.1339 s before. The large-archive speedup does not generalize to every workload.
+
+To try the release reader on an existing archive, run `./target/release/furl t "/path/to/archive.furl"`. The [Mac guide](README.md#checking-large-archives-with-repeated-data) describes the automatic memory limits.
