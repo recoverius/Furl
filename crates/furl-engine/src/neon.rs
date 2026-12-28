@@ -470,17 +470,25 @@ pub unsafe fn _mm256_permutevar8x32_epi32(a: __m256i, b: __m256i) -> __m256i {
 }
 
 #[inline(always)]
+unsafe fn sign_weights(a: __m128i) -> __m128i {
+    vandq_u8(vcltzq_s8(cast(a)), cast([0x8040201008040201u64; 2]))
+}
+#[inline(always)]
 pub unsafe fn _mm_movemask_epi8(a: __m128i) -> i32 {
-    // Give each sign bit its positional weight, then sum each group of eight.
-    let bits = vandq_u8(vcltzq_s8(cast(a)), cast([0x8040201008040201u64; 2]));
+    let bits = sign_weights(a);
     let sums = vpaddq_u8(bits, bits);
     let sums = vpaddq_u8(sums, sums);
     vgetq_lane_u16::<0>(cast(vpaddq_u8(sums, sums))) as i32
 }
 #[inline(always)]
 pub unsafe fn _mm256_movemask_epi8(a: __m256i) -> i32 {
-    _mm_movemask_epi8(a.0) | (_mm_movemask_epi8(a.1) << 16)
+    // Pairwise add already concatenates the two halves. Finish reducing
+    // both in one register and read out four bytes in input order.
+    let sums = vpaddq_u8(sign_weights(a.0), sign_weights(a.1));
+    let sums = vpaddq_u8(sums, sums);
+    vgetq_lane_s32::<0>(cast(vpaddq_u8(sums, sums)))
 }
+
 /// Index of the first true 16-bit comparison lane, or 16 when none match.
 /// Each lane is all ones or all zeros. Narrow to one byte per lane, then
 /// take the middle eight bits of each byte pair. This leaves four bits per
@@ -703,6 +711,15 @@ mod tests {
             let lanes: [u16; 16] = core::array::from_fn(|i| if mask & (1 << i) == 0 { 0 } else { u16::MAX });
             let actual = unsafe { first_true_epi16(cast(lanes)) };
             assert_eq!(actual, mask.trailing_zeros(), "mask {mask:016b}");
+        }
+    }
+
+    #[test]
+    fn both_halves_of_byte_mask_keep_their_order() {
+        for low in 0..=u16::MAX {
+            let mask = u32::from(low) | (u32::from(!low.rotate_left(5)) << 16);
+            let bytes: [u8; 32] = core::array::from_fn(|i| ((mask >> i) as u8 & 1) << 7 | i as u8);
+            assert_eq!(unsafe { _mm256_movemask_epi8(cast(bytes)) } as u32, mask);
         }
     }
 
